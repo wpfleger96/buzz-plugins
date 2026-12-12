@@ -83,7 +83,7 @@ export function usagePage(React: React, ui: HostUi, store: Store, useSnapshot: (
 
   function ProviderSection({ name, state }: { name: string; state: ProviderState }) {
     const { usage, lastSuccessAt, error, needsSignIn } = state;
-    const status = error && h(Badge, { tone: usage ? "warning" : "danger" }, needsSignIn ? "Sign in needed" : usage ? "Stale" : "Error");
+    const status = error && h(Badge, null, needsSignIn ? "Sign in needed" : usage ? "Stale" : "Error");
     const body = h(
       "div",
       { style: { display: "grid", gap: "var(--space-4)" } },
