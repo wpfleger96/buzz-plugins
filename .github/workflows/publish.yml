@@ -17,7 +17,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # Build main as it is when this run gets its turn, not the commit that
+      # triggered it, so a delayed run can't publish an older build.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -28,6 +32,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source=$(git rev-parse --short HEAD)
           if git fetch --depth=1 origin dist; then
             git worktree add -B dist publish FETCH_HEAD
           else
@@ -41,5 +46,5 @@ jobs:
             echo "Build output unchanged; nothing to publish."
             exit 0
           fi
-          git commit -q -m "build: publish plugins from ${GITHUB_SHA::7}"
+          git commit -q -m "build: publish plugins from ${source}"
           git push origin dist
