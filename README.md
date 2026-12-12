@@ -27,7 +27,7 @@ A **Subscription usage** page in the left navigation showing how much of your Cl
 
 It reuses the sign-ins the CLIs already have, so there's nothing to configure:
 
-- **Claude Code:** reads the OAuth token from the `Claude Code-credentials` keychain item (via `/usr/bin/security`) and calls `https://api.anthropic.com/api/oauth/usage`.
+- **Claude Code:** reads the OAuth token from the `Claude Code-credentials` keychain item (via the macOS `security` command) and calls `https://api.anthropic.com/api/oauth/usage`.
 - **Codex:** reads `~/.codex/auth.json` and calls `https://chatgpt.com/backend-api/wham/usage`.
 
 Neither request spends usage. The plugin never refreshes a token, so it can't sign either CLI out; when a token has expired, the page keeps the last numbers, marks them stale, and asks you to run that CLI. Both endpoints are undocumented and could change.

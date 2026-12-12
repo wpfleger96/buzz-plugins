@@ -7,7 +7,7 @@
     "commands": [
       {
         "id": "claude-credentials",
-        "program": "/usr/bin/security",
+        "program": "security",
         "args": ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
         "maxOutputBytes": 16384
       }
