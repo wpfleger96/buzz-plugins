@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Host } from "../src/http";
 import type { Provider } from "../src/provider";
-import { createStore, highestPercentUsed, usageReport } from "../src/store";
+import { createStore, usageReport } from "../src/store";
 import { SignInError, type Usage } from "../src/usage";
 import { memoryStorage } from "./memory-storage";
 
@@ -34,7 +34,7 @@ describe("createStore", () => {
     const store = createStore([a.provider, b.provider], HOST, memoryStorage(), () => 1000);
     await store.refresh();
     expect(state(store, "a")).toEqual({ usage: usage(12), lastSuccessAt: 1000, error: null, needsSignIn: false });
-    expect(highestPercentUsed(store.getSnapshot())).toBe(30);
+    expect(state(store, "b")?.usage).toEqual(usage(30));
   });
 
   it("test_failure_after_success_keeps_last_numbers_as_stale", async () => {
@@ -66,7 +66,6 @@ describe("createStore", () => {
     const a = instant("a", async () => Promise.reject(new Error("HTTP 500")));
     const store = createStore([a.provider], HOST, memoryStorage());
     await store.refresh();
-    expect(highestPercentUsed(store.getSnapshot())).toBeNull();
     expect(usageReport(store.getSnapshot()).a).toMatchObject({ status: "error", windows: [], lastSuccessAt: null });
   });
 
@@ -101,7 +100,6 @@ describe("createStore", () => {
     expect(b.fetch).not.toHaveBeenCalled();
     expect(state(store, "b")).toBeNull();
     expect(Object.keys(usageReport(store.getSnapshot()))).toEqual(["a"]);
-    expect(highestPercentUsed(store.getSnapshot())).toBe(1);
   });
 
   it("test_everything_disabled_gives_empty_output", async () => {
@@ -111,7 +109,6 @@ describe("createStore", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(a.fetch).not.toHaveBeenCalled();
     expect(usageReport(store.getSnapshot())).toEqual({});
-    expect(highestPercentUsed(store.getSnapshot())).toBeNull();
   });
 
   it("test_enabling_during_another_pending_fetch_starts_immediately", async () => {

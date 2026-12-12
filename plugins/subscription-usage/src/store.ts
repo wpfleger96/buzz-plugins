@@ -27,7 +27,7 @@ type Entry = { state: ProviderState; inFlight: Promise<void> | null; controller:
 
 const EMPTY: ProviderState = { usage: null, lastSuccessAt: null, error: null, needsSignIn: false };
 
-/** One shared cache that the page, the nav badge and the agent tool read. */
+/** One shared cache that the page and the agent tool read. */
 export function createStore(
   providers: readonly Provider[],
   host: Host,
@@ -130,12 +130,6 @@ export function createStore(
 }
 
 export type Store = ReturnType<typeof createStore>;
-
-/** The highest percent used across every enabled provider's windows, for the nav badge. */
-export function highestPercentUsed(snapshot: Snapshot): number | null {
-  const all = snapshot.providers.flatMap((p) => p.state?.usage?.windows ?? []);
-  return all.length ? Math.max(...all.map((w) => w.usedPercent)) : null;
-}
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
