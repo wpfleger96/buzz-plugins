@@ -1,0 +1,18 @@
+{
+  "id": "wpfleger96.subscription-usage",
+  "name": "Subscription usage",
+  "apiVersion": 1,
+  "description": "Shows how much of your Claude Code and Codex subscription limits you've used: the 5-hour and weekly windows.",
+  "host": {
+    "commands": [
+      {
+        "id": "claude-credentials",
+        "program": "/usr/bin/security",
+        "args": ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
+        "maxOutputBytes": 16384
+      }
+    ],
+    "networkOrigins": ["https://api.anthropic.com", "https://chatgpt.com"],
+    "files": true
+  }
+}
