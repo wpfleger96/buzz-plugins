@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codexAuth, parseCodexUsage } from "../src/codex";
+import { codexAuth, parseCodexUsage } from "../src/providers/codex";
 import { SignInError } from "../src/usage";
 
 const FIVE_HOUR = { used_percent: 14, limit_window_seconds: 18000, reset_after_seconds: 17163, reset_at: 1797110701 };
@@ -20,14 +20,14 @@ describe("parseCodexUsage", () => {
     expect(usage.windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
   });
 
-  it("test_unknown_window_length_is_ignored", () => {
-    const usage = parseCodexUsage({ rate_limit: { primary_window: { ...FIVE_HOUR, limit_window_seconds: 3600 }, secondary_window: WEEKLY } });
-    expect(usage.windows.map((w) => w.label)).toEqual(["Weekly"]);
+  it("test_unknown_window_length_counts_as_missing", () => {
+    const body = { rate_limit: { primary_window: { ...FIVE_HOUR, limit_window_seconds: 3600 }, secondary_window: WEEKLY } };
+    expect(() => parseCodexUsage(body)).toThrow("Codex usage response format changed: no 5-hour limit");
   });
 
-  it("test_no_usable_window_throws", () => {
-    expect(() => parseCodexUsage({ rate_limit: { primary_window: null, secondary_window: null } })).toThrow(/no 5-hour or weekly/);
-    expect(() => parseCodexUsage({ rate_limit: { primary_window: { ...FIVE_HOUR, used_percent: "14" } } })).toThrow();
+  it("test_missing_or_invalid_required_window_throws_format_error", () => {
+    expect(() => parseCodexUsage({ rate_limit: { primary_window: FIVE_HOUR, secondary_window: null } })).toThrow(/format changed: no Weekly/);
+    expect(() => parseCodexUsage({ rate_limit: { primary_window: { ...FIVE_HOUR, used_percent: "14" }, secondary_window: WEEKLY } })).toThrow(/format changed/);
   });
 });
 

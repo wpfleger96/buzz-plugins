@@ -1,4 +1,6 @@
-import { DEFAULT_THRESHOLDS, isPercent, SignInError, type Usage, type UsageWindow } from "./usage";
+import { getJson, type Host } from "../http";
+import type { Provider } from "../provider";
+import { DEFAULT_THRESHOLDS, isPercent, requireWindows, SignInError, type Usage, type UsageWindow } from "../usage";
 
 export const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 export const CODEX_AUTH_PATH = "~/.codex/auth.json";
@@ -37,6 +39,18 @@ export function parseCodexUsage(body: unknown): Usage {
       usedPercent: w.used_percent as number,
       resetsAt: typeof w.reset_at === "number" ? w.reset_at * 1000 : null,
     }));
-  if (windows.length === 0) throw new Error("Codex usage response had no 5-hour or weekly window");
+  requireWindows("Codex", windows, ["5-hour", "Weekly"]);
   return { windows, thresholds: DEFAULT_THRESHOLDS };
 }
+
+export const codex: Provider = {
+  id: "codex",
+  name: "Codex",
+  async fetch(host: Host, _now: number, signal: AbortSignal) {
+    const file = await host.readFile?.(CODEX_AUTH_PATH).catch(() => undefined);
+    const auth = codexAuth(file ? new TextDecoder().decode(file) : null);
+    signal.throwIfAborted();
+    const headers = { Authorization: `Bearer ${auth.accessToken}`, "ChatGPT-Account-Id": auth.accountId, "User-Agent": "codex-cli" };
+    return parseCodexUsage(await getJson(host, CODEX_USAGE_URL, headers, CODEX_SIGN_IN_EXPIRED));
+  },
+};

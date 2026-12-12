@@ -1,7 +1,8 @@
 import type * as ReactTypes from "react";
 import { REFRESH_MINUTE_OPTIONS } from "./settings";
-import { fetchClaude, fetchCodex, type Host } from "./sources";
-import { createStore, highestPercentUsed, PROVIDERS, type ProviderState, type Store, usageReport } from "./store";
+import type { Host } from "./http";
+import { PROVIDERS } from "./providers";
+import { createStore, highestPercentUsed, type ProviderState, type Store, usageReport } from "./store";
 import type { Thresholds, UsageWindow } from "./usage";
 
 type React = typeof ReactTypes;
@@ -22,7 +23,7 @@ export const inject = ["react", "host", "pages", "agents"];
 export function apply(ctx: Context) {
   const React = ctx.react;
   const h = React.createElement;
-  const store = createStore({ claude: () => fetchClaude(ctx.host, Date.now()), codex: () => fetchCodex(ctx.host) }, localStorage);
+  const store = createStore(PROVIDERS, ctx.host, localStorage);
   ctx.effect(() => store.start());
 
   const useSnapshot = () => React.useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -41,7 +42,7 @@ export function apply(ctx: Context) {
   ctx.agents.addTool({
     name: "subscription_usage_get",
     description:
-      "Read how much of the owner's Claude Code and Codex subscription limits is used: percent used and reset time for the 5-hour and weekly windows, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
+      "Read how much of the owner's AI subscription limits (such as Claude Code and Codex) is used: for each enabled provider, percent used and reset time per limit window, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     call: async () => JSON.stringify(usageReport(store.getSnapshot()), null, 2),
   });
@@ -79,7 +80,21 @@ function UsagePage({ React, store, snapshot }: { React: React; store: Store; sna
       ),
       h("button", { type: "button", disabled: snapshot.refreshing, onClick: () => void store.refresh() }, snapshot.refreshing ? "Refreshing…" : "Refresh"),
     ),
-    PROVIDERS.map(({ id, name }) => h(ProviderCard, { key: id, React, name, state: snapshot.providers[id] })),
+    h(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: "var(--space-panel-inset)" } },
+      snapshot.providers.map(({ id, name, state }) =>
+        h(
+          "label",
+          { key: id, style: { display: "flex", alignItems: "center", gap: "4px" } },
+          h("input", { type: "checkbox", checked: state !== null, onChange: () => store.setEnabled(id, state === null) }),
+          name,
+        ),
+      ),
+    ),
+    snapshot.providers.every((p) => p.state === null) &&
+      h("p", { style: { margin: 0, color: "var(--text-secondary)" } }, "Turn on a provider to see its usage."),
+    snapshot.providers.map(({ id, name, state }) => state && h(ProviderCard, { key: id, React, name, state })),
   );
 }
 

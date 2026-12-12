@@ -18,3 +18,14 @@ describe("refresh interval setting", () => {
     expect(readRefreshMinutes(memoryStorage({ "wpfleger96.subscription-usage.refreshMinutes": "abc" }))).toBe(5);
   });
 });
+
+describe("provider enable setting", () => {
+  it("test_unset_provider_is_enabled_and_explicit_off_is_kept", async () => {
+    const { readEnabled, writeEnabled } = await import("../src/settings");
+    const storage = memoryStorage();
+    expect(readEnabled(storage, "claude")).toBe(true);
+    writeEnabled(storage, "claude", false);
+    expect(readEnabled(storage, "claude")).toBe(false);
+    expect(readEnabled(storage, "codex")).toBe(true);
+  });
+});

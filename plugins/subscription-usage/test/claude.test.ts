@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeAccessToken, parseClaudeUsage } from "../src/claude";
+import { claudeAccessToken, parseClaudeUsage } from "../src/providers/claude";
 import { SignInError } from "../src/usage";
 
 const RESPONSE = {
@@ -26,24 +26,24 @@ describe("parseClaudeUsage", () => {
   });
 
   it("test_missing_precise_percent_falls_back_to_whole_percent", () => {
-    const usage = parseClaudeUsage({ limits: [{ kind: "session", percent: 40, resets_at: null }] });
-    expect(usage.windows).toEqual([{ label: "5-hour", usedPercent: 40, resetsAt: null }]);
+    const usage = parseClaudeUsage({ limits: [{ kind: "session", percent: 40, resets_at: null }, { kind: "weekly_all", percent: 3 }] });
+    expect(usage.windows[0]).toEqual({ label: "5-hour", usedPercent: 40, resetsAt: null });
   });
 
   it("test_missing_meter_uses_default_thresholds", () => {
     expect(parseClaudeUsage({ limits: RESPONSE.limits }).thresholds).toEqual({ warning: 75, critical: 90 });
   });
 
-  it("test_invalid_percent_is_dropped_not_read_as_zero", () => {
-    const usage = parseClaudeUsage({
-      limits: [RESPONSE.limits[0], { kind: "weekly_all", percent: null }, { kind: "weekly_all", percent: true }],
-    });
-    expect(usage.windows.map((w) => w.label)).toEqual(["5-hour"]);
+  it("test_model_limit_is_optional", () => {
+    const usage = parseClaudeUsage({ limits: RESPONSE.limits.slice(0, 2) });
+    expect(usage.windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
   });
 
-  it("test_response_without_known_limits_throws", () => {
-    expect(() => parseClaudeUsage({ five_hour: { utilization: 3 } })).toThrow(/no 5-hour or weekly/);
-    expect(() => parseClaudeUsage(null)).toThrow();
+  it("test_missing_or_invalid_required_window_throws_format_error", () => {
+    const weeklyNull = { limits: [RESPONSE.limits[0], { kind: "weekly_all", percent: null }] };
+    expect(() => parseClaudeUsage(weeklyNull)).toThrow("Claude usage response format changed: no Weekly limit");
+    expect(() => parseClaudeUsage({ five_hour: { utilization: 3 } })).toThrow(/format changed: no 5-hour or Weekly/);
+    expect(() => parseClaudeUsage(null)).toThrow(/format changed/);
   });
 });
 

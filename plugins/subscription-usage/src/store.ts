@@ -1,11 +1,7 @@
-import { readRefreshMinutes, writeRefreshMinutes } from "./settings";
+import type { Host } from "./http";
+import type { Provider } from "./provider";
+import { readEnabled, readRefreshMinutes, type SettingsStorage, writeEnabled, writeRefreshMinutes } from "./settings";
 import { SignInError, type Usage } from "./usage";
-
-export const PROVIDERS = [
-  { id: "claude", name: "Claude Code" },
-  { id: "codex", name: "Codex" },
-] as const;
-export type ProviderId = (typeof PROVIDERS)[number]["id"];
 
 export type ProviderState = Readonly<{
   /** The last successful reading, kept when a later fetch fails. */
@@ -16,62 +12,79 @@ export type ProviderState = Readonly<{
   needsSignIn: boolean;
 }>;
 
+/** A registered provider, with its state when it's turned on. */
+export type ProviderView = Readonly<{ id: string; name: string; state: ProviderState | null }>;
+
 export type Snapshot = Readonly<{
-  providers: Readonly<Record<ProviderId, ProviderState>>;
+  providers: readonly ProviderView[];
   refreshing: boolean;
   refreshMinutes: number;
 }>;
+
+/** An enabled provider. Turning it off drops the entry, so a fetch that
+ * finishes later sees a different entry (or none) and discards its result. */
+type Entry = { state: ProviderState; inFlight: Promise<void> | null; controller: AbortController };
 
 const EMPTY: ProviderState = { usage: null, lastSuccessAt: null, error: null, needsSignIn: false };
 
 /** One shared cache that the page, the nav badge and the agent tool read. */
 export function createStore(
-  fetchers: Readonly<Record<ProviderId, () => Promise<Usage>>>,
-  storage: Pick<Storage, "getItem" | "setItem">,
+  providers: readonly Provider[],
+  host: Host,
+  storage: SettingsStorage,
   now: () => number = Date.now,
 ) {
-  let snapshot: Snapshot = {
-    providers: { claude: EMPTY, codex: EMPTY },
-    refreshing: false,
-    refreshMinutes: readRefreshMinutes(storage),
-  };
+  const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
-  let inFlight: Promise<void> | null = null;
+  let refreshMinutes = readRefreshMinutes(storage);
   let timer: ReturnType<typeof setInterval> | undefined;
   let running = false;
+  let snapshot!: Snapshot;
 
-  const update = (next: Partial<Snapshot>) => {
-    snapshot = { ...snapshot, ...next };
+  const publish = () => {
+    snapshot = {
+      providers: providers.map(({ id, name }) => ({ id, name, state: entries.get(id)?.state ?? null })),
+      refreshing: [...entries.values()].some((entry) => entry.inFlight),
+      refreshMinutes,
+    };
     for (const listener of listeners) listener();
   };
 
-  async function load(id: ProviderId): Promise<ProviderState> {
-    const previous = snapshot.providers[id];
-    try {
-      return { usage: await fetchers[id](), lastSuccessAt: now(), error: null, needsSignIn: false };
-    } catch (error) {
-      return {
-        ...previous,
-        error: error instanceof Error ? error.message : String(error),
-        needsSignIn: error instanceof SignInError,
-      };
-    }
+  const newEntry = (): Entry => ({ state: EMPTY, inFlight: null, controller: new AbortController() });
+
+  function load(provider: Provider, entry: Entry): Promise<void> {
+    entry.inFlight ??= (async () => {
+      let next: ProviderState;
+      try {
+        next = { usage: await provider.fetch(host, now(), entry.controller.signal), lastSuccessAt: now(), error: null, needsSignIn: false };
+      } catch (error) {
+        next = { ...entry.state, error: error instanceof Error ? error.message : String(error), needsSignIn: error instanceof SignInError };
+      }
+      entry.inFlight = null;
+      if (entries.get(provider.id) !== entry) return;
+      entry.state = next;
+      publish();
+    })();
+    publish();
+    return entry.inFlight;
   }
 
   function refresh(): Promise<void> {
-    inFlight ??= (async () => {
-      update({ refreshing: true });
-      const [claude, codex] = await Promise.all([load("claude"), load("codex")]);
-      inFlight = null;
-      update({ providers: { claude, codex }, refreshing: false });
-    })();
-    return inFlight;
+    return Promise.all(
+      providers.flatMap((provider) => {
+        const entry = entries.get(provider.id);
+        return entry ? [load(provider, entry)] : [];
+      }),
+    ).then(() => undefined);
   }
 
   function schedule() {
     clearInterval(timer);
-    if (running) timer = setInterval(() => void refresh(), snapshot.refreshMinutes * 60_000);
+    if (running) timer = setInterval(() => void refresh(), refreshMinutes * 60_000);
   }
+
+  for (const { id } of providers) if (readEnabled(storage, id)) entries.set(id, newEntry());
+  publish();
 
   return {
     getSnapshot: () => snapshot,
@@ -88,47 +101,53 @@ export function createStore(
       return () => {
         running = false;
         schedule();
+        for (const entry of entries.values()) entry.controller.abort();
+        entries.clear();
       };
     },
     setRefreshMinutes(minutes: number) {
       writeRefreshMinutes(storage, minutes);
-      update({ refreshMinutes: readRefreshMinutes(storage) });
+      refreshMinutes = readRefreshMinutes(storage);
       schedule();
+      publish();
+    },
+    setEnabled(id: string, enabled: boolean) {
+      const provider = providers.find((p) => p.id === id);
+      if (!provider) return;
+      writeEnabled(storage, id, enabled);
+      const entry = entries.get(id);
+      if (enabled && !entry) {
+        const fresh = newEntry();
+        entries.set(id, fresh);
+        void load(provider, fresh);
+      } else if (!enabled && entry) {
+        entry.controller.abort();
+        entries.delete(id);
+        publish();
+      }
     },
   };
 }
 
 export type Store = ReturnType<typeof createStore>;
 
-/** The highest percent used across every known window, for the nav badge. */
+/** The highest percent used across every enabled provider's windows, for the nav badge. */
 export function highestPercentUsed(snapshot: Snapshot): number | null {
-  const all = PROVIDERS.flatMap(({ id }) => snapshot.providers[id].usage?.windows ?? []);
+  const all = snapshot.providers.flatMap((p) => p.state?.usage?.windows ?? []);
   return all.length ? Math.max(...all.map((w) => w.usedPercent)) : null;
 }
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
-/** What `subscription_usage_get` returns to agents. */
+/** What `subscription_usage_get` returns to agents: enabled providers only. */
 export function usageReport(snapshot: Snapshot) {
   return Object.fromEntries(
-    PROVIDERS.map(({ id, name }) => {
-      const { usage, lastSuccessAt, error, needsSignIn } = snapshot.providers[id];
+    snapshot.providers.flatMap(({ id, name, state }) => {
+      if (!state) return [];
+      const { usage, lastSuccessAt, error, needsSignIn } = state;
       const status = error ? (usage ? "stale" : "error") : usage ? "ok" : "loading";
-      return [
-        id,
-        {
-          name,
-          status,
-          lastSuccessAt: iso(lastSuccessAt),
-          error,
-          needsSignIn,
-          windows: (usage?.windows ?? []).map((w) => ({
-            label: w.label,
-            usedPercent: w.usedPercent,
-            resetsAt: iso(w.resetsAt),
-          })),
-        },
-      ];
+      const windows = (usage?.windows ?? []).map((w) => ({ label: w.label, usedPercent: w.usedPercent, resetsAt: iso(w.resetsAt) }));
+      return [[id, { name, status, lastSuccessAt: iso(lastSuccessAt), error, needsSignIn, windows }]];
     }),
   );
 }

@@ -1,4 +1,6 @@
-import { DEFAULT_THRESHOLDS, isPercent, SignInError, type Usage, type UsageWindow } from "./usage";
+import { getJson, type Host } from "../http";
+import type { Provider } from "../provider";
+import { DEFAULT_THRESHOLDS, isPercent, requireWindows, SignInError, type Usage, type UsageWindow } from "../usage";
 
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const RUN_CLI = "run claude to sign in again";
@@ -47,9 +49,7 @@ export function parseClaudeUsage(body: unknown): Usage {
     const resetsAt = typeof limit.resets_at === "string" ? Date.parse(limit.resets_at) : NaN;
     windows.push({ label: name, usedPercent: used, resetsAt: Number.isNaN(resetsAt) ? null : resetsAt });
   }
-  if (!windows.some((w) => w.label === "5-hour" || w.label === "Weekly")) {
-    throw new Error("Claude usage response had no 5-hour or weekly limit");
-  }
+  requireWindows("Claude", windows, ["5-hour", "Weekly"]);
   return {
     windows,
     thresholds:
@@ -58,3 +58,14 @@ export function parseClaudeUsage(body: unknown): Usage {
         : DEFAULT_THRESHOLDS,
   };
 }
+
+export const claude: Provider = {
+  id: "claude",
+  name: "Claude Code",
+  async fetch(host: Host, now: number, signal: AbortSignal) {
+    const token = claudeAccessToken(await host.runCommand("claude-credentials"), now);
+    signal.throwIfAborted();
+    const headers = { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" };
+    return parseClaudeUsage(await getJson(host, CLAUDE_USAGE_URL, headers, CLAUDE_SIGN_IN_EXPIRED));
+  },
+};
