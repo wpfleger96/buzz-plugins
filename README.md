@@ -13,11 +13,19 @@ just lint    # TypeScript type check
 
 ## Installing a plugin
 
-1. Run `just build`.
-2. In Buzz, open **Settings → Plugins → Manage plugins**, choose **Add**, then **Browse** under Add from folder, and pick `dist/<name>`. Use **Browse** rather than dragging the folder in, so a rebuilt plugin can be reloaded in place.
+Every push to `main` runs the Publish workflow, which builds all plugins and commits the output to the `dist` branch: one folder per plugin holding `manifest.json` and `plugin.js`. Buzz installs straight from that branch; it never builds anything itself.
+
+1. In Buzz, open **Settings → Plugins → Manage plugins** and choose **Add**.
+2. Under Git, enter repository `wpfleger96/buzz-plugins`, branch `dist`, and the plugin's folder (for example `subscription-usage`).
 3. Review the host access the plugin asks for and confirm.
 
-After a rebuild, reload the plugin from Settings. A change to `manifest.json`'s `host` section needs the plugin's **Update** instead.
+### Updates
+
+Plugins that set `"updates": { "defaultEnabled": true }` in their manifest are checked for new commits on `dist` about hourly while Buzz is open. When a merge to `main` changes a plugin's build, Buzz offers it as an update to review and approve; nothing installs on its own. You can also check at any time with the plugin's **Update** button, and turn update checks off per plugin in Settings. An update that changes the manifest's `host` access shows the new access in its review.
+
+### Developing locally
+
+Run `just build`, then add `dist/<name>` with **Add → Browse** under Add from folder (Browse, not drag and drop, so it stays reloadable). After a rebuild, reload the plugin from Settings; a `host` change needs the plugin's **Update** instead. Buzz allows one source per plugin id, so remove a Git install before adding the same plugin from a folder, and the other way round. Settings a plugin keeps in `localStorage`, such as subscription-usage's interval and switches, carry over.
 
 ## Plugins
 

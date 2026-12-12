@@ -3,6 +3,7 @@
   "name": "Subscription usage",
   "apiVersion": 1,
   "description": "Shows how much of your Claude Code and Codex subscription limits you've used: the 5-hour and weekly windows.",
+  "updates": { "defaultEnabled": true },
   "host": {
     "commands": [
       {
