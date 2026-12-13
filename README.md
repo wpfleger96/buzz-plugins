@@ -35,11 +35,11 @@ A **Subscription usage** page in the left navigation showing how much of your Cl
 
 It reuses the sign-ins the CLIs already have, so there's nothing to configure:
 
-- **Claude Code:** reads the OAuth token from the `Claude Code-credentials` keychain item (via the macOS `security` command) and calls `https://api.anthropic.com/api/oauth/usage`.
+- **Claude Code:** reads the OAuth token from the `Claude Code-credentials` keychain item (via the macOS `security` command), or from `~/.claude/.credentials.json` on Linux, and calls `https://api.anthropic.com/api/oauth/usage`.
 - **Codex:** reads `~/.codex/auth.json` and calls `https://chatgpt.com/backend-api/wham/usage`.
 
 Neither request spends usage. The plugin never refreshes a token, so it can't sign either CLI out; when a token has expired, the page keeps the last numbers, marks them stale, and asks you to run that CLI. Both endpoints are undocumented and could change.
 
-Each provider has an on/off switch on the page; a provider that is off is never fetched and is left out of the agent tool. It refreshes every 5 minutes by default; change the interval on the page or use **Refresh**. Agents can read the same numbers with the `subscription_usage_get` tool. macOS only, since the Claude token lives in the macOS keychain.
+Each provider has an on/off switch on the page; a provider that is off is never fetched and is left out of the agent tool. It refreshes every 5 minutes by default; change the interval on the page or use **Refresh**. Agents can read the same numbers with the `subscription_usage_get` tool.
 
 To add a provider (for example Gemini), write `plugins/subscription-usage/src/providers/<name>.ts` exporting a `Provider` (`id`, `name`, `fetch`), add it to `PROVIDERS` in `providers/index.ts`, and declare its keychain command, files or origins in `manifest.json`. The page and agent tool pick it up without changes; the new host access needs the plugin's **Update** in Buzz.

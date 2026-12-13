@@ -17,7 +17,7 @@ const live = () => new AbortController().signal;
 
 function host(status: number, body: object) {
   return {
-    runCommand: vi.fn(async () => keychain),
+    runCommand: vi.fn(async (): Promise<string | null> => keychain),
     readFile: vi.fn(async () => new TextEncoder().encode(authJson)),
     request: vi.fn(async (_input: { url: string; headers: Record<string, string> }) => ({ status, body: JSON.stringify(body) })),
   } satisfies Host;
@@ -31,6 +31,23 @@ describe("providers", () => {
       url: "https://api.anthropic.com/api/oauth/usage",
       headers: { Authorization: "Bearer claude-tok", "anthropic-beta": "oauth-2025-04-20" },
     });
+  });
+
+  it("test_claude_falls_back_to_credentials_file_without_keychain", async () => {
+    const h = host(200, CLAUDE_BODY);
+    h.runCommand.mockImplementation(async () => Promise.reject(new Error("security: not found")));
+    h.readFile.mockImplementation(async () => new TextEncoder().encode(keychain));
+    await claude.fetch(h, 1000, live());
+    expect(h.readFile).toHaveBeenCalledWith("~/.claude/.credentials.json");
+    expect(h.request.mock.calls[0][0].headers).toMatchObject({ Authorization: "Bearer claude-tok" });
+  });
+
+  it("test_claude_without_keychain_or_credentials_file_is_a_sign_in_error", async () => {
+    const h = host(200, CLAUDE_BODY);
+    h.runCommand.mockImplementation(async () => null);
+    h.readFile.mockImplementation(async () => Promise.reject(new Error("No such file")));
+    await expect(claude.fetch(h, 1000, live())).rejects.toBeInstanceOf(SignInError);
+    expect(h.request).not.toHaveBeenCalled();
   });
 
   it("test_codex_sends_auth_file_token_and_account", async () => {

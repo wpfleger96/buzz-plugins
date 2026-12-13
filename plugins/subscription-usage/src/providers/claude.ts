@@ -5,8 +5,10 @@ import { DEFAULT_THRESHOLDS, isPercent, requireWindows, SignInError, type Usage,
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 const RUN_CLI = "run claude to sign in again";
 export const CLAUDE_SIGN_IN_EXPIRED = `Claude Code sign-in expired; ${RUN_CLI}`;
+/** Where Claude Code keeps its sign-in on Linux, which has no keychain item. */
+export const CLAUDE_CREDENTIALS_PATH = "~/.claude/.credentials.json";
 
-/** The access token from the keychain item Claude Code maintains. */
+/** The access token from Claude Code's stored sign-in (keychain item or credentials file). */
 export function claudeAccessToken(keychainItem: string | null, now: number): string {
   let oauth: { accessToken?: unknown; expiresAt?: unknown } | undefined;
   try {
@@ -15,7 +17,7 @@ export function claudeAccessToken(keychainItem: string | null, now: number): str
     oauth = undefined;
   }
   if (typeof oauth?.accessToken !== "string") {
-    throw new SignInError(`No Claude Code sign-in found in the keychain; ${RUN_CLI}`);
+    throw new SignInError(`No Claude Code sign-in found; ${RUN_CLI}`);
   }
   if (typeof oauth.expiresAt === "number" && oauth.expiresAt <= now) {
     throw new SignInError(CLAUDE_SIGN_IN_EXPIRED);
@@ -59,11 +61,19 @@ export function parseClaudeUsage(body: unknown): Usage {
   };
 }
 
+/** The macOS keychain item, else the Linux credentials file. */
+async function claudeCredentials(host: Host): Promise<string | null> {
+  const keychainItem = await host.runCommand("claude-credentials").catch(() => null);
+  if (keychainItem !== null) return keychainItem;
+  const file = await host.readFile?.(CLAUDE_CREDENTIALS_PATH).catch(() => undefined);
+  return file ? new TextDecoder().decode(file) : null;
+}
+
 export const claude: Provider = {
   id: "claude",
   name: "Claude Code",
   async fetch(host: Host, now: number, signal: AbortSignal) {
-    const token = claudeAccessToken(await host.runCommand("claude-credentials"), now);
+    const token = claudeAccessToken(await claudeCredentials(host), now);
     signal.throwIfAborted();
     const headers = { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" };
     return parseClaudeUsage(await getJson(host, CLAUDE_USAGE_URL, headers, CLAUDE_SIGN_IN_EXPIRED));
