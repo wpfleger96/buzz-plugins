@@ -167,6 +167,7 @@ async function getJson(host, url, headers, signInExpired) {
 var CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 var RUN_CLI = "run claude to sign in again";
 var CLAUDE_SIGN_IN_EXPIRED = `Claude Code sign-in expired; ${RUN_CLI}`;
+var CLAUDE_CREDENTIALS_PATH = "~/.claude/.credentials.json";
 function claudeAccessToken(keychainItem, now) {
   let oauth;
   try {
@@ -175,7 +176,7 @@ function claudeAccessToken(keychainItem, now) {
     oauth = void 0;
   }
   if (typeof oauth?.accessToken !== "string") {
-    throw new SignInError(`No Claude Code sign-in found in the keychain; ${RUN_CLI}`);
+    throw new SignInError(`No Claude Code sign-in found; ${RUN_CLI}`);
   }
   if (typeof oauth.expiresAt === "number" && oauth.expiresAt <= now) {
     throw new SignInError(CLAUDE_SIGN_IN_EXPIRED);
@@ -205,11 +206,17 @@ function parseClaudeUsage(body) {
     thresholds: isPercent(meter?.warning) && isPercent(meter?.critical) ? { warning: meter.warning, critical: meter.critical } : DEFAULT_THRESHOLDS
   };
 }
+async function claudeCredentials(host) {
+  const keychainItem = await host.runCommand("claude-credentials").catch(() => null);
+  if (keychainItem !== null) return keychainItem;
+  const file = await host.readFile?.(CLAUDE_CREDENTIALS_PATH).catch(() => void 0);
+  return file ? new TextDecoder().decode(file) : null;
+}
 var claude = {
   id: "claude",
   name: "Claude Code",
   async fetch(host, now, signal) {
-    const token = claudeAccessToken(await host.runCommand("claude-credentials"), now);
+    const token = claudeAccessToken(await claudeCredentials(host), now);
     signal.throwIfAborted();
     const headers = { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" };
     return parseClaudeUsage(await getJson(host, CLAUDE_USAGE_URL, headers, CLAUDE_SIGN_IN_EXPIRED));
