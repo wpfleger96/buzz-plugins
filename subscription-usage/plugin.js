@@ -156,8 +156,10 @@ function requireWindows(provider, windows, required) {
 }
 
 // plugins/subscription-usage/src/http.ts
-async function getJson(host, url, headers, signInExpired) {
-  const response = await host.request({ url, headers });
+async function getJson(host, url, headers, signInExpired, body) {
+  const response = await host.request(
+    body === void 0 ? { url, headers } : { url, method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }
+  );
   if (response.status === 401 || response.status === 403) throw new SignInError(signInExpired);
   if (response.status !== 200) throw new Error(`Usage request failed with HTTP ${response.status}`);
   return JSON.parse(response.body);
@@ -263,8 +265,55 @@ var codex = {
   }
 };
 
+// plugins/subscription-usage/src/providers/gemini.ts
+var GEMINI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
+var RUN_CLI3 = "run agy to sign in again";
+var GEMINI_SIGN_IN_EXPIRED = `Antigravity sign-in expired; ${RUN_CLI3}`;
+var KEYRING_PREFIX = "go-keyring-base64:";
+function geminiAccessToken(keychainItem, now) {
+  let token;
+  try {
+    const json = keychainItem?.startsWith(KEYRING_PREFIX) ? atob(keychainItem.slice(KEYRING_PREFIX.length)) : keychainItem;
+    token = json == null ? void 0 : JSON.parse(json)?.token;
+  } catch {
+    token = void 0;
+  }
+  if (typeof token?.access_token !== "string") {
+    throw new SignInError(`No Antigravity sign-in found; ${RUN_CLI3}`);
+  }
+  if (typeof token.expiry === "string" && Date.parse(token.expiry) <= now) {
+    throw new SignInError(GEMINI_SIGN_IN_EXPIRED);
+  }
+  return token.access_token;
+}
+var POOLS = { MODEL_PROVIDER_GOOGLE: "Gemini", MODEL_PROVIDER_ANTHROPIC: "Claude" };
+function meteredWindow(label2, { quotaInfo }) {
+  const resetsAt = typeof quotaInfo?.resetTime === "string" ? Date.parse(quotaInfo.resetTime) : NaN;
+  const remaining = quotaInfo?.remainingFraction === void 0 ? 0 : quotaInfo.remainingFraction;
+  if (Number.isNaN(resetsAt) || typeof remaining !== "number" || !(remaining >= 0 && remaining <= 1)) return void 0;
+  return { label: label2, usedPercent: Math.round((1 - remaining) * 1e3) / 10, resetsAt };
+}
+function parseGeminiUsage(body) {
+  const models = Object.values(body?.models ?? {});
+  const windows = Object.entries(POOLS).flatMap(
+    ([provider, label2]) => models.filter((m) => m?.modelProvider === provider).map((m) => meteredWindow(label2, m)).filter((w) => w !== void 0).sort((a, b) => b.usedPercent - a.usedPercent).slice(0, 1)
+  );
+  requireWindows("Gemini", windows, ["Gemini"]);
+  return { windows, thresholds: DEFAULT_THRESHOLDS };
+}
+var gemini = {
+  id: "gemini",
+  name: "Gemini",
+  async fetch(host, now, signal) {
+    const token = geminiAccessToken(await host.runCommand("gemini-credentials").catch(() => null), now);
+    signal.throwIfAborted();
+    const headers = { Authorization: `Bearer ${token}`, "User-Agent": "antigravity" };
+    return parseGeminiUsage(await getJson(host, GEMINI_MODELS_URL, headers, GEMINI_SIGN_IN_EXPIRED, {}));
+  }
+};
+
 // plugins/subscription-usage/src/providers/index.ts
-var PROVIDERS = [claude, codex];
+var PROVIDERS = [claude, codex, gemini];
 
 // plugins/subscription-usage/src/store.ts
 var EMPTY = { usage: null, lastSuccessAt: null, error: null, needsSignIn: false };
@@ -387,7 +436,7 @@ function apply(ctx) {
   });
   ctx.agents.addTool({
     name: "subscription_usage_get",
-    description: "Read how much of the owner's AI subscription limits (such as Claude Code and Codex) is used: for each enabled provider, percent used and reset time per limit window, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
+    description: "Read how much of the owner's AI subscription limits (such as Claude Code, Codex and Gemini) is used: for each enabled provider, percent used and reset time per limit window, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     call: async () => JSON.stringify(usageReport(store.getSnapshot()), null, 2)
   });
