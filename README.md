@@ -31,15 +31,16 @@ Run `just build`, then add `dist/<name>` with **Add → Browse** under Add from 
 
 ### subscription-usage
 
-A **Subscription usage** page in the left navigation showing how much of your Claude Code and Codex subscription limits you've used: the 5-hour and weekly windows for both, plus Claude's model-specific weekly limit. Bars are green, turning amber at 75% and red at 90%.
+A **Subscription usage** page in the left navigation showing how much of your Claude Code, Codex and Gemini subscription limits you've used: the 5-hour and weekly windows for Claude Code and Codex, plus Claude's model-specific weekly limit, and Antigravity's Gemini and Claude model quotas. Bars are green, turning amber at 75% and red at 90%.
 
 It reuses the sign-ins the CLIs already have, so there's nothing to configure:
 
 - **Claude Code:** reads the OAuth token from the `Claude Code-credentials` keychain item (via the macOS `security` command), or from `~/.claude/.credentials.json` on Linux, and calls `https://api.anthropic.com/api/oauth/usage`.
 - **Codex:** reads `~/.codex/auth.json` and calls `https://chatgpt.com/backend-api/wham/usage`.
+- **Gemini:** reads the Google token Antigravity keeps in the `gemini` keychain item and calls `https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels`. The token lasts an hour and only Antigravity refreshes it, so the numbers go stale when no Antigravity agent has run for a while.
 
-Neither request spends usage. The plugin never refreshes a token, so it can't sign either CLI out; when a token has expired, the page keeps the last numbers, marks them stale, and asks you to run that CLI. Both endpoints are undocumented and could change.
+No request spends usage. The plugin never refreshes a token, so it can't sign any CLI out; when a token has expired, the page keeps the last numbers, marks them stale, and asks you to run that CLI. All three endpoints are undocumented and could change.
 
 Each provider has an on/off switch on the page; a provider that is off is never fetched and is left out of the agent tool. It refreshes every 5 minutes by default; change the interval on the page or use **Refresh**. Agents can read the same numbers with the `subscription_usage_get` tool.
 
-To add a provider (for example Gemini), write `plugins/subscription-usage/src/providers/<name>.ts` exporting a `Provider` (`id`, `name`, `fetch`), add it to `PROVIDERS` in `providers/index.ts`, and declare its keychain command, files or origins in `manifest.json`. The page and agent tool pick it up without changes; the new host access needs the plugin's **Update** in Buzz.
+To add a provider (for example GitHub Copilot), write `plugins/subscription-usage/src/providers/<name>.ts` exporting a `Provider` (`id`, `name`, `fetch`), add it to `PROVIDERS` in `providers/index.ts`, and declare its keychain command, files or origins in `manifest.json`. The page and agent tool pick it up without changes; the new host access needs the plugin's **Update** in Buzz.

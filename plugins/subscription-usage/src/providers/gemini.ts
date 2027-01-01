@@ -30,11 +30,12 @@ const POOLS: Readonly<Record<string, string>> = { MODEL_PROVIDER_GOOGLE: "Gemini
 
 type Model = { modelProvider?: unknown; quotaInfo?: { remainingFraction?: unknown; resetTime?: unknown } };
 
+/** Proto3 JSON leaves out a zero `remainingFraction`, so a metered model without one is exhausted. */
 function meteredWindow(label: string, { quotaInfo }: Model): UsageWindow | undefined {
-  const remaining = quotaInfo?.remainingFraction;
   const resetsAt = typeof quotaInfo?.resetTime === "string" ? Date.parse(quotaInfo.resetTime) : NaN;
-  if (typeof remaining !== "number" || remaining < 0 || remaining > 1 || Number.isNaN(resetsAt)) return undefined;
-  return { label, usedPercent: (1 - remaining) * 100, resetsAt };
+  const remaining = quotaInfo?.remainingFraction === undefined ? 0 : quotaInfo.remainingFraction;
+  if (Number.isNaN(resetsAt) || typeof remaining !== "number" || !(remaining >= 0 && remaining <= 1)) return undefined;
+  return { label, usedPercent: Math.round((1 - remaining) * 1000) / 10, resetsAt };
 }
 
 /** One window per pool, from its most-used model; models with no reset time (tab completion) aren't metered. */
@@ -42,7 +43,7 @@ export function parseGeminiUsage(body: unknown): Usage {
   const models = Object.values((body as { models?: Record<string, Model> } | null)?.models ?? {});
   const windows = Object.entries(POOLS).flatMap(([provider, label]) =>
     models
-      .filter((m) => m.modelProvider === provider)
+      .filter((m) => m?.modelProvider === provider)
       .map((m) => meteredWindow(label, m))
       .filter((w): w is UsageWindow => w !== undefined)
       .sort((a, b) => b.usedPercent - a.usedPercent)

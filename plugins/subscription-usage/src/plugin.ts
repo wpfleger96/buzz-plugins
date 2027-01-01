@@ -40,7 +40,7 @@ export function apply(ctx: Context) {
   ctx.agents.addTool({
     name: "subscription_usage_get",
     description:
-      "Read how much of the owner's AI subscription limits (such as Claude Code and Codex) is used: for each enabled provider, percent used and reset time per limit window, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
+      "Read how much of the owner's AI subscription limits (such as Claude Code, Codex and Gemini) is used: for each enabled provider, percent used and reset time per limit window, when the numbers were last fetched, and whether they're stale. Use it before starting large work.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     call: async () => JSON.stringify(usageReport(store.getSnapshot()), null, 2),
   });
