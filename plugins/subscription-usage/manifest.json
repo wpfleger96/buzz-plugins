@@ -2,7 +2,7 @@
   "id": "wpfleger96.subscription-usage",
   "name": "Subscription usage",
   "apiVersion": 1,
-  "description": "Shows how much of your Claude Code and Codex subscription limits you've used: the 5-hour and weekly windows.",
+  "description": "Shows how much of your Claude Code, Codex and Gemini (Antigravity) subscription limits you've used.",
   "updates": { "defaultEnabled": true },
   "host": {
     "commands": [
@@ -11,9 +11,15 @@
         "program": "security",
         "args": ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
         "maxOutputBytes": 16384
+      },
+      {
+        "id": "gemini-credentials",
+        "program": "security",
+        "args": ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"],
+        "maxOutputBytes": 16384
       }
     ],
-    "networkOrigins": ["https://api.anthropic.com", "https://chatgpt.com"],
+    "networkOrigins": ["https://api.anthropic.com", "https://chatgpt.com", "https://cloudcode-pa.googleapis.com"],
     "files": true
   }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Host } from "../src/http";
 import { claude } from "../src/providers/claude";
 import { codex } from "../src/providers/codex";
+import { gemini } from "../src/providers/gemini";
 import { SignInError } from "../src/usage";
 
 const keychain = JSON.stringify({ claudeAiOauth: { accessToken: "claude-tok", expiresAt: 2000 } });
@@ -19,7 +20,7 @@ function host(status: number, body: object) {
   return {
     runCommand: vi.fn(async (): Promise<string | null> => keychain),
     readFile: vi.fn(async () => new TextEncoder().encode(authJson)),
-    request: vi.fn(async (_input: { url: string; headers: Record<string, string> }) => ({ status, body: JSON.stringify(body) })),
+    request: vi.fn(async (_input: { url: string; method?: string; headers: Record<string, string>; body?: string }) => ({ status, body: JSON.stringify(body) })),
   } satisfies Host;
 }
 
@@ -54,6 +55,20 @@ describe("providers", () => {
     const h = host(200, CODEX_BODY);
     await codex.fetch(h, 1000, live());
     expect(h.request.mock.calls[0][0].headers).toMatchObject({ Authorization: "Bearer codex-tok", "ChatGPT-Account-Id": "acct" });
+  });
+
+  it("test_gemini_posts_keychain_token_as_antigravity", async () => {
+    const token = btoa(JSON.stringify({ token: { access_token: "gemini-tok" } }));
+    const h = host(200, { models: { g: { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { remainingFraction: 1, resetTime: "2027-01-02T03:49:18Z" } } } });
+    h.runCommand.mockImplementation(async () => `go-keyring-base64:${token}`);
+    await gemini.fetch(h, 1000, live());
+    expect(h.runCommand).toHaveBeenCalledWith("gemini-credentials");
+    expect(h.request).toHaveBeenCalledWith({
+      url: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+      method: "POST",
+      headers: { Authorization: "Bearer gemini-tok", "User-Agent": "antigravity", "Content-Type": "application/json" },
+      body: "{}",
+    });
   });
 
   it("test_unauthorized_response_is_a_sign_in_error", async () => {
