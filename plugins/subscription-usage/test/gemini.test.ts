@@ -1,72 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { geminiAccessToken, parseGeminiUsage } from "../src/providers/gemini";
+import { GEMINI_UNAVAILABLE, parseGeminiUsage } from "../src/providers/gemini";
 import { SignInError } from "../src/usage";
 
-const GEMINI_RESET = "2027-01-02T03:49:18Z";
-const CLAUDE_RESET = "2027-01-02T03:55:45Z";
-const RESPONSE = {
-  models: {
-    "gemini-3-flash": { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { remainingFraction: 0.84392, resetTime: GEMINI_RESET } },
-    "gemini-3.5-flash-lite": { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { remainingFraction: 0.9, resetTime: GEMINI_RESET } },
-    tab_flash_lite_preview: { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { remainingFraction: 0 } },
-    "claude-opus-5-5-low": { modelProvider: "MODEL_PROVIDER_ANTHROPIC", quotaInfo: { remainingFraction: 1, resetTime: CLAUDE_RESET } },
+const FIVE_HOUR_RESET = "2027-01-02T03:49:18Z";
+const WEEKLY_RESET = "2027-01-05T20:41:29Z";
+const output = (groups: unknown, status = "SUCCESS") => JSON.stringify({ status, command: { name: "usage", data: { groups } } });
+const GROUPS = [
+  {
+    name: "Gemini Models",
+    buckets: [
+      { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.94571936, reset_time: WEEKLY_RESET },
+      { id: "gemini-5h", window: "5h", remaining_fraction: 0, reset_time: FIVE_HOUR_RESET },
+    ],
   },
-  defaultAgentModelId: "claude-opus-5-5-low",
-};
+  {
+    name: "Claude and GPT models",
+    buckets: [
+      { id: "3p-weekly", window: "weekly", remaining_fraction: 1 },
+      { id: "3p-5h", window: "5h", remaining_fraction: 1 },
+    ],
+  },
+];
 
 describe("parseGeminiUsage", () => {
-  it("test_live_response_shape_returns_one_window_per_pool", () => {
-    const usage = parseGeminiUsage(RESPONSE);
+  it("test_live_output_returns_both_windows_per_group", () => {
+    const usage = parseGeminiUsage(output(GROUPS));
     expect(usage.windows).toEqual([
-      { label: "Gemini", usedPercent: 15.6, resetsAt: Date.parse(GEMINI_RESET) },
-      { label: "Claude", usedPercent: 0, resetsAt: Date.parse(CLAUDE_RESET) },
+      { label: "5-hour", usedPercent: 100, resetsAt: Date.parse(FIVE_HOUR_RESET) },
+      { label: "Weekly", usedPercent: 5.4, resetsAt: Date.parse(WEEKLY_RESET) },
+      { label: "5-hour (Claude/GPT)", usedPercent: 0, resetsAt: null },
+      { label: "Weekly (Claude/GPT)", usedPercent: 0, resetsAt: null },
     ]);
     expect(usage.thresholds).toEqual({ warning: 75, critical: 90 });
   });
 
   it("test_omitted_remaining_fraction_is_fully_used", () => {
-    const models = { g: { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { resetTime: GEMINI_RESET } } };
-    expect(parseGeminiUsage({ models }).windows).toEqual([{ label: "Gemini", usedPercent: 100, resetsAt: Date.parse(GEMINI_RESET) }]);
+    const groups = [{ name: "Gemini Models", buckets: [{ window: "5h", reset_time: FIVE_HOUR_RESET }, { window: "weekly" }] }];
+    expect(parseGeminiUsage(output(groups)).windows.map((w) => w.usedPercent)).toEqual([100, 100]);
   });
 
-  it("test_used_percent_is_rounded_to_one_decimal", () => {
-    expect(parseGeminiUsage(RESPONSE).windows[0].usedPercent).toBe(15.6);
+  it("test_unknown_groups_and_windows_are_skipped", () => {
+    const gemini = { ...GROUPS[0], buckets: [...GROUPS[0].buckets, { window: "daily", remaining_fraction: 1 }] };
+    const groups = [gemini, { name: "Something new", buckets: [{ window: "5h" }] }, null];
+    expect(parseGeminiUsage(output(groups)).windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
   });
 
-  it("test_account_without_claude_models_returns_gemini_only", () => {
-    const { "claude-opus-5-5-low": _, ...models } = RESPONSE.models;
-    expect(parseGeminiUsage({ models }).windows.map((w) => w.label)).toEqual(["Gemini"]);
-  });
-
-  it("test_missing_or_invalid_gemini_quota_throws_format_error", () => {
-    expect(() => parseGeminiUsage({})).toThrow("Gemini usage response format changed: no Gemini limit");
-    for (const remainingFraction of [null, "0.8", 1.5]) {
-      const bad = { models: { g: { modelProvider: "MODEL_PROVIDER_GOOGLE", quotaInfo: { remainingFraction, resetTime: GEMINI_RESET } } } };
-      expect(() => parseGeminiUsage(bad)).toThrow(/format changed/);
+  it("test_missing_or_invalid_gemini_window_throws_format_error", () => {
+    expect(() => parseGeminiUsage(output([]))).toThrow("Gemini usage response format changed: no 5-hour or Weekly limit");
+    for (const remaining_fraction of [null, "0.8", 1.5]) {
+      const groups = [{ name: "Gemini Models", buckets: [{ window: "5h", remaining_fraction }, GROUPS[0].buckets[0]] }];
+      expect(() => parseGeminiUsage(output(groups))).toThrow(/format changed: no 5-hour/);
     }
-    expect(() => parseGeminiUsage({ models: { g: null } })).toThrow(/format changed/);
-  });
-});
-
-const item = (token: object) => `go-keyring-base64:${btoa(JSON.stringify({ token, auth_method: "consumer" }))}`;
-
-describe("geminiAccessToken", () => {
-  it("test_keyring_item_returns_access_token_before_expiry", () => {
-    expect(geminiAccessToken(item({ access_token: "tok", expiry: "2027-01-01T18:48:38.603633-05:00" }), Date.parse("2027-01-01T23:00:00Z"))).toBe("tok");
   });
 
-  it("test_expired_token_throws_sign_in_expired", () => {
-    const expired = item({ access_token: "tok", expiry: "2027-01-01T18:48:38-05:00" });
-    expect(() => geminiAccessToken(expired, Date.parse("2027-01-02T00:00:00Z"))).toThrow(SignInError);
-    expect(() => geminiAccessToken(expired, Date.parse("2027-01-02T00:00:00Z"))).toThrow("Antigravity sign-in expired");
-  });
-
-  it("test_keychain_output_with_trailing_newline_parses", () => {
-    expect(geminiAccessToken(`${item({ access_token: "tok" })}\n`, 0)).toBe("tok");
-  });
-
-  it("test_missing_or_garbled_item_throws_sign_in_error", () => {
-    expect(() => geminiAccessToken(null, 0)).toThrow(SignInError);
-    expect(() => geminiAccessToken("go-keyring-base64:%%%", 0)).toThrow(SignInError);
+  it("test_failed_or_missing_command_is_a_sign_in_error", () => {
+    for (const result of [null, "agy: not signed in", output(GROUPS, "ERROR")]) {
+      expect(() => parseGeminiUsage(result)).toThrow(SignInError);
+      expect(() => parseGeminiUsage(result)).toThrow(GEMINI_UNAVAILABLE);
+    }
   });
 });
