@@ -156,10 +156,8 @@ function requireWindows(provider, windows, required) {
 }
 
 // plugins/subscription-usage/src/http.ts
-async function getJson(host, url, headers, signInExpired, body) {
-  const response = await host.request(
-    body === void 0 ? { url, headers } : { url, method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }
-  );
+async function getJson(host, url, headers, signInExpired) {
+  const response = await host.request({ url, headers });
   if (response.status === 401 || response.status === 403) throw new SignInError(signInExpired);
   if (response.status !== 200) throw new Error(`Usage request failed with HTTP ${response.status}`);
   return JSON.parse(response.body);
@@ -266,49 +264,38 @@ var codex = {
 };
 
 // plugins/subscription-usage/src/providers/gemini.ts
-var GEMINI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
-var RUN_CLI3 = "run agy to sign in again";
-var GEMINI_SIGN_IN_EXPIRED = `Antigravity sign-in expired; ${RUN_CLI3}`;
-var KEYRING_PREFIX = "go-keyring-base64:";
-function geminiAccessToken(keychainItem, now) {
-  let token;
+var GEMINI_UNAVAILABLE = "Couldn't run agy usage; check that the Antigravity CLI is installed and signed in";
+var WINDOW_LABELS2 = { "5h": "5-hour", weekly: "Weekly" };
+var GROUP_SUFFIXES = { "Gemini Models": "", "Claude and GPT models": " (Claude/GPT)" };
+function usageWindow(suffix, bucket) {
+  const label2 = typeof bucket?.window === "string" ? WINDOW_LABELS2[bucket.window] : void 0;
+  const remaining = bucket.remaining_fraction === void 0 ? 0 : bucket.remaining_fraction;
+  if (!label2 || typeof remaining !== "number" || !(remaining >= 0 && remaining <= 1)) return void 0;
+  const resetsAt = typeof bucket.reset_time === "string" ? Date.parse(bucket.reset_time) : NaN;
+  return { label: label2 + suffix, usedPercent: Math.round((1 - remaining) * 1e3) / 10, resetsAt: Number.isNaN(resetsAt) ? null : resetsAt };
+}
+function parseGeminiUsage(output) {
+  let body;
   try {
-    const json = keychainItem?.startsWith(KEYRING_PREFIX) ? atob(keychainItem.slice(KEYRING_PREFIX.length)) : keychainItem;
-    token = json == null ? void 0 : JSON.parse(json)?.token;
+    body = output === null ? void 0 : JSON.parse(output);
   } catch {
-    token = void 0;
+    body = void 0;
   }
-  if (typeof token?.access_token !== "string") {
-    throw new SignInError(`No Antigravity sign-in found; ${RUN_CLI3}`);
-  }
-  if (typeof token.expiry === "string" && Date.parse(token.expiry) <= now) {
-    throw new SignInError(GEMINI_SIGN_IN_EXPIRED);
-  }
-  return token.access_token;
-}
-var POOLS = { MODEL_PROVIDER_GOOGLE: "Gemini", MODEL_PROVIDER_ANTHROPIC: "Claude" };
-function meteredWindow(label2, { quotaInfo }) {
-  const resetsAt = typeof quotaInfo?.resetTime === "string" ? Date.parse(quotaInfo.resetTime) : NaN;
-  const remaining = quotaInfo?.remainingFraction === void 0 ? 0 : quotaInfo.remainingFraction;
-  if (Number.isNaN(resetsAt) || typeof remaining !== "number" || !(remaining >= 0 && remaining <= 1)) return void 0;
-  return { label: label2, usedPercent: Math.round((1 - remaining) * 1e3) / 10, resetsAt };
-}
-function parseGeminiUsage(body) {
-  const models = Object.values(body?.models ?? {});
-  const windows = Object.entries(POOLS).flatMap(
-    ([provider, label2]) => models.filter((m) => m?.modelProvider === provider).map((m) => meteredWindow(label2, m)).filter((w) => w !== void 0).sort((a, b) => b.usedPercent - a.usedPercent).slice(0, 1)
-  );
-  requireWindows("Gemini", windows, ["Gemini"]);
+  if (body?.status !== "SUCCESS") throw new SignInError(GEMINI_UNAVAILABLE);
+  const groups = body.command?.data?.groups;
+  const windows = (Array.isArray(groups) ? groups : []).flatMap((group) => {
+    const suffix = typeof group?.name === "string" ? GROUP_SUFFIXES[group.name] : void 0;
+    if (suffix === void 0 || !Array.isArray(group.buckets)) return [];
+    return group.buckets.map((b) => usageWindow(suffix, b)).filter((w) => w !== void 0).sort((a, b) => a.label.localeCompare(b.label));
+  });
+  requireWindows("Gemini", windows, ["5-hour", "Weekly"]);
   return { windows, thresholds: DEFAULT_THRESHOLDS };
 }
 var gemini = {
   id: "gemini",
   name: "Gemini",
-  async fetch(host, now, signal) {
-    const token = geminiAccessToken(await host.runCommand("gemini-credentials").catch(() => null), now);
-    signal.throwIfAborted();
-    const headers = { Authorization: `Bearer ${token}`, "User-Agent": "antigravity" };
-    return parseGeminiUsage(await getJson(host, GEMINI_MODELS_URL, headers, GEMINI_SIGN_IN_EXPIRED, {}));
+  async fetch(host) {
+    return parseGeminiUsage(await host.runCommand("antigravity-usage").catch(() => null));
   }
 };
 

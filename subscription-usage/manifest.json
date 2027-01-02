@@ -13,13 +13,13 @@
         "maxOutputBytes": 16384
       },
       {
-        "id": "gemini-credentials",
-        "program": "security",
-        "args": ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"],
-        "maxOutputBytes": 16384
+        "id": "antigravity-usage",
+        "program": "agy",
+        "args": ["usage", "--json"],
+        "maxOutputBytes": 65536
       }
     ],
-    "networkOrigins": ["https://api.anthropic.com", "https://chatgpt.com", "https://cloudcode-pa.googleapis.com"],
+    "networkOrigins": ["https://api.anthropic.com", "https://chatgpt.com"],
     "files": true
   }
 }
